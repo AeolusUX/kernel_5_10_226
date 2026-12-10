@@ -25,6 +25,7 @@
 #include "cpufreq-dt.h"
 #ifdef CONFIG_ARCH_ROCKCHIP
 #include "rockchip-cpufreq.h"
+#include <soc/rockchip/rk3566t.h>
 #endif
 
 struct private_data {
@@ -289,6 +290,13 @@ static int dt_cpufreq_early_init(struct device *dev, int cpu)
 #ifdef CONFIG_ARCH_ROCKCHIP
 	rockchip_cpufreq_adjust_power_scale(cpu_dev);
 #endif
+
+	/*
+	 * Limit RK3566T after leakage/PVTPLL OPP tweaks, still before the
+	 * cpufreq frequency table is built. Prefer disable over remove.
+	 */
+	if (IS_ENABLED(CONFIG_ROCKCHIP_RK3566T))
+		rockchip_rk3566t_adjust_cpu_opps(cpu_dev);
 
 	ret = dev_pm_opp_init_cpufreq_table(cpu_dev, &priv->freq_table);
 	if (ret) {

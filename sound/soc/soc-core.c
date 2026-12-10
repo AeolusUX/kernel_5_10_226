@@ -1809,6 +1809,31 @@ static void snd_soc_unbind_card(struct snd_soc_card *card, bool unregister)
 	}
 }
 
+/*
+ * Prefer an explicit ALSA card index from DT when present. Static snd_soc_card
+ * objects are zero-initialized, so a struct field default of 0 would wrongly
+ * force every card onto index 0; reading DT here keeps the default as auto (-1).
+ */
+static int snd_soc_card_get_index(struct snd_soc_card *card)
+{
+	struct device_node *np;
+	u32 idx;
+
+	if (!card->dev)
+		return SNDRV_DEFAULT_IDX1;
+
+	np = card->dev->of_node;
+	if (!np)
+		return SNDRV_DEFAULT_IDX1;
+
+	if (!of_property_read_u32(np, "simple-audio-card,index", &idx))
+		return idx;
+	if (!of_property_read_u32(np, "audio-card,index", &idx))
+		return idx;
+
+	return SNDRV_DEFAULT_IDX1;
+}
+
 static int snd_soc_bind_card(struct snd_soc_card *card)
 {
 	struct snd_soc_pcm_runtime *rtd;
@@ -1837,9 +1862,13 @@ static int snd_soc_bind_card(struct snd_soc_card *card)
 			goto probe_end;
 	}
 
-	/* card bind complete so register a sound card */
-	ret = snd_card_new(card->dev, SNDRV_DEFAULT_IDX1, SNDRV_DEFAULT_STR1,
-			card->owner, 0, &card->snd_card);
+	/* card bind complete so register a sound card.
+	 * Optional DT "simple-audio-card,index" / "audio-card,index" pins the
+	 * ALSA card number so probe order (e.g. HDMI vs codec) cannot steal
+	 * card0 from userspace that assumes a fixed mapping.
+	 */
+	ret = snd_card_new(card->dev, snd_soc_card_get_index(card),
+			SNDRV_DEFAULT_STR1, card->owner, 0, &card->snd_card);
 	if (ret < 0) {
 		dev_err(card->dev,
 			"ASoC: can't create sound card for card %s: %d\n",

@@ -1020,7 +1020,7 @@ static int joypad_gpio_setup(struct device *dev, struct joypad *joypad)
 }
 
 /*----------------------------------------------------------------------------*/
-struct input_dev * joypad_input_g;
+extern struct input_dev * joypad_input_g;
 
 
 void rk_send_key_f_key_up(void)

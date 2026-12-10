@@ -833,6 +833,39 @@ static int rk817_playback_path_config(struct snd_soc_component *component,
 		return -EINVAL;
 	}
 
+	/*
+	 * Playback Path is often switched by userspace while PCM is already
+	 * open (e.g. dArkOS headphone-audio-switch.sh). digital_mute() only
+	 * runs on stream mute/unmute, so update spk/hp GPIOs here too.
+	 */
+	switch (rk817->playback_path) {
+	case OFF:
+	case BT:
+		rk817_codec_ctl_gpio(rk817, CODEC_SET_SPK, 0);
+		rk817_codec_ctl_gpio(rk817, CODEC_SET_HP, 0);
+		break;
+	case RCV:
+	case SPK_PATH:
+	case RING_SPK:
+		rk817_codec_ctl_gpio(rk817, CODEC_SET_SPK, 1);
+		rk817_codec_ctl_gpio(rk817, CODEC_SET_HP, 0);
+		break;
+	case HP_PATH:
+	case HP_NO_MIC:
+	case RING_HP:
+	case RING_HP_NO_MIC:
+		rk817_codec_ctl_gpio(rk817, CODEC_SET_SPK, 0);
+		rk817_codec_ctl_gpio(rk817, CODEC_SET_HP, 1);
+		break;
+	case SPK_HP:
+	case RING_SPK_HP:
+		rk817_codec_ctl_gpio(rk817, CODEC_SET_SPK, 1);
+		rk817_codec_ctl_gpio(rk817, CODEC_SET_HP, 1);
+		break;
+	default:
+		break;
+	}
+
 	return 0;
 }
 
@@ -1247,21 +1280,34 @@ EXPORT_SYMBOL(rk817_hp_inserted);
 int rk817_headset_detect(int jack_insert)
 {
 	struct rk817_codec_priv *rk817;
-	
-	rk817_hp_inserted=jack_insert;
+	struct snd_soc_component *component;
+
+	rk817_hp_inserted = jack_insert;
 
 	if (!rk817_g)
 		return -1;
 
-	rk817=rk817_g;
-	
-	rk817_g->hp_inserted = jack_insert;
+	rk817 = rk817_g;
+	rk817->hp_inserted = jack_insert;
+	component = rk817->component;
 
-	/*enable micbias and disable PA*/
-	if (jack_insert) {		
-		rk817_codec_ctl_gpio(rk817, CODEC_SET_SPK, 0);
-	}else{
-		rk817_codec_ctl_gpio(rk817, CODEC_SET_SPK, 1);
+	/*
+	 * Switch full Playback Path (not only the amp GPIO). Userspace may
+	 * restore HP from asound.state at boot even when the jack is empty;
+	 * jack events must force SPK/HP in the codec itself.
+	 */
+	if (component) {
+		long target = jack_insert ? HP_PATH : SPK_PATH;
+
+		if (rk817->playback_path != target)
+			rk817_playback_path_config(component,
+						   rk817->playback_path,
+						   target);
+		else
+			rk817_codec_ctl_gpio(rk817, CODEC_SET_SPK,
+					     jack_insert ? 0 : 1);
+	} else {
+		rk817_codec_ctl_gpio(rk817, CODEC_SET_SPK, jack_insert ? 0 : 1);
 	}
 
 	return 0;
@@ -1277,9 +1323,12 @@ static int rk817_digital_mute_dac(struct snd_soc_dai *dai, int mute, int stream)
 	DBG("%s %d\n", __func__, mute);
 
 	if (mute) {
-		rk817_codec_ctl_gpio(rk817, CODEC_SET_SPK, 0);
-		rk817_codec_ctl_gpio(rk817, CODEC_SET_HP, 0);
-
+		/*
+		 * Digital mute only. Do not clear spk/hp GPIOs here: ALSA may
+		 * mute between periods or while another client still plays, and
+		 * clearing the amp GPIO leaves speakers silent until unmute
+		 * (Playback Path already owns amp enable/disable).
+		 */
 		snd_soc_component_update_bits(component,
 					      RK817_CODEC_DDAC_MUTE_MIXCTL,
 					      DACMT_ENABLE, DACMT_ENABLE);
@@ -1511,6 +1560,14 @@ static int rk817_probe(struct snd_soc_component *component)
 
 	snd_soc_add_component_controls(component, rk817_snd_controls,
 				       ARRAY_SIZE(rk817_snd_controls));
+
+	/*
+	 * Default to speaker path. Codec starts at OFF; dArkOS spktoggle for
+	 * DEVICE=RGB30/RK2023 treats OFF as "set HP", which leaves a handheld
+	 * silent until something explicitly selects SPK.
+	 */
+	rk817_playback_path_config(component, OFF, SPK_PATH);
+
 	return 0;
 }
 

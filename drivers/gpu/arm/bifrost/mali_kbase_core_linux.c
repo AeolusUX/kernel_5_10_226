@@ -4556,6 +4556,13 @@ int power_control_init(struct kbase_device *kbdev)
 
 	err = dev_pm_opp_of_add_table(kbdev->dev);
 	dev_err(kbdev->dev, "dev_pm_opp_of_add_table returned %d\n", err);
+	/*
+	 * rockchip_init_opp_table often fails (-95) on leakage; of_add_table
+	 * still populates OPPs. Limit RK3566T here so Mali's later
+	 * kbase_devfreq_init() builds available_frequencies without 800 MHz.
+	 */
+	if (!err)
+		kbase_platform_rk_limit_gpu_opps(kbdev);
 #else
 	err = dev_pm_opp_of_add_table(kbdev->dev);
 	CSTD_UNUSED(err);

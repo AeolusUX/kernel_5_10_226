@@ -33,8 +33,26 @@ struct adc_keys_state {
 	const struct adc_keys_button *map;
 };
 
-extern void rk_send_key_f_key_up(void);
-extern void rk_send_key_f_key_down(void);
+struct input_dev *joypad_input_g;
+EXPORT_SYMBOL(joypad_input_g);
+
+static void rk_send_key_f_key_up(void)
+{
+	if (!joypad_input_g)
+		return;
+
+	input_report_key(joypad_input_g, BTN_MODE, 1);
+	input_sync(joypad_input_g);
+}
+
+static void rk_send_key_f_key_down(void)
+{
+	if (!joypad_input_g)
+		return;
+
+	input_report_key(joypad_input_g, BTN_MODE, 0);
+	input_sync(joypad_input_g);
+}
 
 static void adc_keys_poll(struct input_polled_dev *dev)
 {

@@ -260,8 +260,8 @@
 
 	cpuinfo {
 		compatible = "rockchip,cpuinfo";
-		nvmem-cells = <&otp_id>, <&otp_cpu_version>, <&cpu_code>;
-		nvmem-cell-names = "id", "cpu-version", "cpu-code";
+		nvmem-cells = <&otp_id>, <&otp_cpu_version>, <&cpu_code>, <&performance>;
+		nvmem-cell-names = "id", "cpu-version", "cpu-code", "performance";
 	};
 
 	display_subsystem: display-subsystem {
@@ -389,6 +389,7 @@
 			reg = <0x0 0x3f800000 0x0 0x00040000>; /* 256 KiB */
 			no-map;
 		};
+
 	};
 
 	rockchip_suspend: rockchip-suspend {
@@ -2796,6 +2797,11 @@
 		reset-names = "otp_phy";
 
 		/* Data cells */
+		performance: performance@22 {
+			reg = <0x22 0x1>;
+			bits = <0 4>;
+		};
+
 		cpu_code: cpu-code@2 {
 			reg = <0x02 0x2>;
 		};

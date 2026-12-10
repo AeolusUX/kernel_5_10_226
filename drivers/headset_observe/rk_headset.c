@@ -41,6 +41,9 @@
 #include <linux/earlysuspend.h>
 #endif
 
+/* rk817 codec: switch Playback Path + amp GPIO on jack events */
+extern int rk817_headset_detect(int jack_insert);
+
 /* Debug */
 #if 0
 #define DBG(x...) printk(x)
@@ -174,12 +177,50 @@ static void headsetobserve_work(struct work_struct *work)
 		headset_info->headset_status = level ? HEADSET_OUT : HEADSET_IN;
 
 	if (old_status == headset_info->headset_status) {
-		pr_warn("old_status == headset_info->headset_status\n");
+		static bool initial_synced;
+		static bool boot_resync_done;
+
+		/*
+		 * First observe often has old==new (both OUT). Apply codec
+		 * path once, then again ~8s later after alsactl/boot scripts.
+		 */
+		if (!initial_synced) {
+			initial_synced = true;
+			pr_info("(headset in is %s)headset status is %s\n",
+				pdata->headset_insert_type ? "high level" : "low level",
+				headset_info->headset_status ? "in" : "out");
+			rk817_headset_detect(headset_info->headset_status ==
+					     HEADSET_IN);
+			if (headset_info->headset_status == HEADSET_IN) {
+				headset_info->cur_headset_status =
+					BIT_HEADSET_NO_MIC;
+				extcon_set_state_sync(headset_info->edev,
+						      EXTCON_JACK_HEADPHONE,
+						      true);
+			} else {
+				headset_info->cur_headset_status = 0;
+				extcon_set_state_sync(headset_info->edev,
+						      EXTCON_JACK_HEADPHONE,
+						      false);
+			}
+			schedule_delayed_work(
+				&headset_info->h_delayed_work[HEADSET],
+				msecs_to_jiffies(8000));
+		} else if (!boot_resync_done) {
+			boot_resync_done = true;
+			pr_info("headset boot resync: status is %s\n",
+				headset_info->headset_status ? "in" : "out");
+			rk817_headset_detect(headset_info->headset_status ==
+					     HEADSET_IN);
+		} else {
+			pr_warn("old_status == headset_info->headset_status\n");
+		}
 		goto out;
 	}
-	DBG("(headset in is %s)headset status is %s\n",
-	    pdata->headset_insert_type ? "high level" : "low level",
-	    headset_info->headset_status ? "in" : "out");
+	/* pr_info: dArkOS headphone-audio-switch.sh / hpwatchdaemon parse this */
+	pr_info("(headset in is %s)headset status is %s\n",
+		pdata->headset_insert_type ? "high level" : "low level",
+		headset_info->headset_status ? "in" : "out");
 	if (headset_info->headset_status == HEADSET_IN) {
 		headset_info->cur_headset_status = BIT_HEADSET_NO_MIC;
 		if (pdata->headset_insert_type == HEADSET_IN_HIGH)
@@ -210,6 +251,7 @@ static void headsetobserve_work(struct work_struct *work)
 			irq_set_irq_type(headset_info->irq[HEADSET],
 					 IRQF_TRIGGER_FALLING);
 	}
+	rk817_headset_detect(headset_info->headset_status == HEADSET_IN);
 	if (headset_info->cur_headset_status)
 		extcon_set_state_sync(headset_info->edev, EXTCON_JACK_HEADPHONE,
 				      true);
