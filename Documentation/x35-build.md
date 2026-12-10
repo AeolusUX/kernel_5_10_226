@@ -35,5 +35,6 @@ bash scripts/build-x35.sh
 EXTRA_WIFI=rtl8188eu bash scripts/build-x35.sh
 ```
 
-Use a fresh checkout for each build; generated files are written to `out/`,
-`modules-stage/`, and `dist/x35/`.
+Use a fresh checkout for each build. Vendor Wi-Fi drivers require an in-source
+build, so generated kernel files are written alongside the source. Packaging
+uses `modules-stage/` and `dist/x35/`.

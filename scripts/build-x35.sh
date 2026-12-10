@@ -6,7 +6,9 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 export ARCH=arm64
 export CROSS_COMPILE="${CROSS_COMPILE:-aarch64-linux-gnu-}"
 export KBUILD_BUILD_TIMESTAMP="$(git show -s --format=%cD HEAD)"
-out="${PWD}/out"
+# Vendor Wi-Fi Makefiles use source-relative include paths and require an
+# in-source build. O= breaks headers such as rtl8723ds/include/drv_types.h.
+out="${PWD}"
 bundle="${PWD}/dist/x35"
 module_stage="${PWD}/modules-stage"
 extra_wifi="${EXTRA_WIFI:-none}"
@@ -18,7 +20,7 @@ esac
 
 # Explicit CC bypasses the vendor warning whitelist wrapper. GCC still reports
 # diagnostics normally, without treating every new warning as a build failure.
-kmake=(make O="$out" ARCH="$ARCH" CROSS_COMPILE="$CROSS_COMPILE"
+kmake=(make ARCH="$ARCH" CROSS_COMPILE="$CROSS_COMPILE"
        CC="${CROSS_COMPILE}gcc")
 "${CROSS_COMPILE}gcc" --version
 "${kmake[@]}" rk3566_optimized_linux_defconfig

@@ -87,7 +87,7 @@ jobs:
           name: x35-build-log-${{ github.run_number }}-${{ github.run_attempt }}
           path: |
             build-x35.log
-            out/.config
+            .config
           include-hidden-files: true
           if-no-files-found: warn
           retention-days: 1
