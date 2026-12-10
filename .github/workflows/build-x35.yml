@@ -1,0 +1,93 @@
+name: Build X35H and X35S kernel
+
+on:
+  workflow_dispatch:
+    inputs:
+      extra_wifi:
+        description: Additional USB Wi-Fi driver (matching modules are included)
+        type: choice
+        default: none
+        options:
+          - none
+          - rtl8188eu
+          - rtl8188fu
+  push:
+    branches: [master]
+    paths:
+      - '.github/workflows/build-x35.yml'
+      - 'scripts/build-x35.sh'
+      - 'arch/arm64/**'
+      - 'drivers/**'
+      - 'include/**'
+      - 'sound/**'
+      - 'Makefile'
+      - 'Kconfig'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: x35-kernel-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 120
+    env:
+      ARCH: arm64
+      CROSS_COMPILE: aarch64-linux-gnu-
+      EXTRA_WIFI: ${{ inputs.extra_wifi || 'none' }}
+      KBUILD_BUILD_USER: AeolusUX
+      KBUILD_BUILD_HOST: github-actions
+      KBUILD_BUILD_VERSION: '1'
+    steps:
+      - name: Check out kernel source
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential gcc-aarch64-linux-gnu bc bison flex \
+            libssl-dev libelf-dev python3 python-is-python3 \
+            device-tree-compiler kmod rsync cpio
+
+      - name: Build and package Image, both DTBs, and modules
+        shell: bash
+        run: |
+          set -o pipefail
+          bash scripts/build-x35.sh 2>&1 | tee build-x35.log
+
+      - name: Upload kernel download
+        id: artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: x35-kernel-${{ github.run_number }}-${{ github.run_attempt }}
+          path: dist/x35/
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
+      - name: Add download link to build summary
+        env:
+          ARTIFACT_URL: ${{ steps.artifact.outputs.artifact-url }}
+        run: |
+          {
+            echo '### X35H / X35S kernel download'
+            printf '[Download the kernel bundle](%s)\n\n' "$ARTIFACT_URL"
+            echo 'Includes one shared Image, both device trees, matching modules, configuration, and checksums.'
+            echo 'Retention: one day. A successful build still requires testing on the handheld.'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload build diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: x35-build-log-${{ github.run_number }}-${{ github.run_attempt }}
+          path: |
+            build-x35.log
+            out/.config
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 1
