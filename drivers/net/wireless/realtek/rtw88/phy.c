@@ -10,7 +10,9 @@
 #include "phy.h"
 #include "debug.h"
 #include "regd.h"
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 11, 0)
 #include "sar.h"
+#endif
 
 struct phy_cfg_pair {
 	u32 addr;
@@ -537,11 +539,12 @@ static void rtw_phy_dig(struct rtw_dev *rtwdev)
 {
 	struct rtw_dm_info *dm_info = &rtwdev->dm_info;
 	u8 upper_bound, lower_bound;
-	u8 pre_igi, cur_igi;
+	u8 chip = rtwdev->chip->id;
 	u16 fa_th[3], fa_cnt;
-	u8 level;
-	u8 step[3];
+	u8 pre_igi, cur_igi;
 	bool linked;
+	u8 step[3];
+	u8 level;
 
 	if (test_bit(RTW_FLAG_DIG_DISABLE, rtwdev->flags))
 		return;
@@ -586,8 +589,9 @@ static void rtw_phy_dig(struct rtw_dev *rtwdev)
 	/* Mitigate beacon loss and connectivity issues, mainly (only?)
 	 * in the 5 GHz band
 	 */
-	if (rtwdev->chip->id == RTW_CHIP_TYPE_8812A && rtwdev->beacon_loss &&
-	    linked && dm_info->total_fa_cnt < DIG_PERF_FA_TH_EXTRA_HIGH)
+	if ((chip == RTW_CHIP_TYPE_8812A || chip == RTW_CHIP_TYPE_8814A) &&
+	    rtwdev->beacon_loss && linked &&
+	    dm_info->total_fa_cnt < DIG_PERF_FA_TH_EXTRA_HIGH)
 		cur_igi = DIG_CVRG_MIN;
 
 	if (cur_igi != pre_igi)
@@ -810,6 +814,45 @@ static void rtw_phy_cck_pd(struct rtw_dev *rtwdev)
 	if (chip->ops->cck_pd_set)
 		chip->ops->cck_pd_set(rtwdev, level);
 }
+
+void rtw_phy_cck_pd_set(struct rtw_dev *rtwdev, u8 new_lvl)
+{
+	static const u8 pd[CCK_PD_LV_MAX] = {0x40, 0x83, 0xcd, 0xdd, 0xed};
+	struct rtw_dm_info *dm_info = &rtwdev->dm_info;
+
+	/*
+	 * Override rtw_phy_cck_pd_lv_link(). It implements something
+	 * like type 2/3/4. We need type 1 here.
+	 */
+	if (rtw_is_assoc(rtwdev)) {
+		if (dm_info->min_rssi > 60) {
+			new_lvl = CCK_PD_LV3;
+		} else if (dm_info->min_rssi > 35) {
+			new_lvl = CCK_PD_LV2;
+		} else if (dm_info->min_rssi > 20) {
+			if (dm_info->cck_fa_avg > 500)
+				new_lvl = CCK_PD_LV2;
+			else if (dm_info->cck_fa_avg < 250)
+				new_lvl = CCK_PD_LV1;
+			else
+				return;
+		} else {
+			new_lvl = CCK_PD_LV1;
+		}
+	}
+
+	rtw_dbg(rtwdev, RTW_DBG_PHY, "lv: (%d) -> (%d)\n",
+		dm_info->cck_pd_lv[RTW_CHANNEL_WIDTH_20][RF_PATH_A], new_lvl);
+
+	if (dm_info->cck_pd_lv[RTW_CHANNEL_WIDTH_20][RF_PATH_A] == new_lvl)
+		return;
+
+	dm_info->cck_fa_avg = CCK_FA_AVG_RESET;
+	dm_info->cck_pd_lv[RTW_CHANNEL_WIDTH_20][RF_PATH_A] = new_lvl;
+
+	rtw_write8(rtwdev, REG_CCK_PD_TH, pd[new_lvl]);
+}
+EXPORT_SYMBOL(rtw_phy_cck_pd_set);
 
 static void rtw_phy_pwr_track(struct rtw_dev *rtwdev)
 {
@@ -1111,6 +1154,8 @@ void rtw_phy_setup_phy_cond(struct rtw_dev *rtwdev, u32 pkg)
 	cond.pkg = pkg ? pkg : 15;
 	cond.plat = 0x04;
 	cond.rfe = efuse->rfe_option;
+	if (rtwdev->chip->id == RTW_CHIP_TYPE_8821C)
+		cond.rfe = efuse->rfe_option_full >> 3;
 
 	switch (rtw_hci_type(rtwdev)) {
 	case RTW_HCI_TYPE_USB:
@@ -1871,6 +1916,7 @@ void rtw_phy_load_tables(struct rtw_dev *rtwdev)
 {
 	const struct rtw_rfe_def *rfe_def = rtw_get_rfe_def(rtwdev);
 	const struct rtw_chip_info *chip = rtwdev->chip;
+	const struct rtw_efuse *efuse = &rtwdev->efuse;
 	u8 rf_path;
 
 	rtw_load_table(rtwdev, chip->mac_tbl);
@@ -1879,6 +1925,14 @@ void rtw_phy_load_tables(struct rtw_dev *rtwdev)
 	if (rfe_def->agc_btg_tbl)
 		rtw_load_table(rtwdev, rfe_def->agc_btg_tbl);
 	rtw_load_rfk_table(rtwdev);
+	if (chip->id == RTW_CHIP_TYPE_8821C) {
+		if (efuse->rfe_option_full <= 0x2f && efuse->rfe_option_full >= 0x28)
+			rtw_write32(rtwdev, REG_RFE_CTRL8, 0x00000073);
+		else if (efuse->rfe_option_full == 4)
+			rtw_write32(rtwdev, REG_RFE_CTRL8, 0x20000077);
+		else
+			rtw_write32(rtwdev, REG_RFE_CTRL8, 0x10000077);
+	}
 
 	for (rf_path = 0; rf_path < rtwdev->hal.rf_path_num; rf_path++) {
 		const struct rtw_table *tbl;
@@ -2215,6 +2269,7 @@ err:
 	return (s8)rtwdev->chip->max_power_index;
 }
 
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 11, 0)
 static s8 rtw_phy_get_tx_power_sar(struct rtw_dev *rtwdev, u8 sar_band,
 				   u8 rf_path, u8 rate)
 {
@@ -2235,6 +2290,7 @@ err:
 	     sar_band, rf_path, rate);
 	return (s8)rtwdev->chip->max_power_index;
 }
+#endif
 
 void rtw_get_tx_power_params(struct rtw_dev *rtwdev, u8 path, u8 rate, u8 bw,
 			     u8 ch, u8 regd, struct rtw_power_params *pwr_param)
@@ -2247,7 +2303,9 @@ void rtw_get_tx_power_params(struct rtw_dev *rtwdev, u8 path, u8 rate, u8 bw,
 	s8 *offset = &pwr_param->pwr_offset;
 	s8 *limit = &pwr_param->pwr_limit;
 	s8 *remnant = &pwr_param->pwr_remnant;
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 11, 0)
 	s8 *sar = &pwr_param->pwr_sar;
+#endif
 
 	pwr_idx = &rtwdev->efuse.txpwr_idx_table[path];
 	group = rtw_get_channel_group(ch, rate);
@@ -2271,7 +2329,9 @@ void rtw_get_tx_power_params(struct rtw_dev *rtwdev, u8 path, u8 rate, u8 bw,
 					    rate, ch, regd);
 	*remnant = rate <= DESC_RATE11M ? dm_info->txagc_remnant_cck :
 					  dm_info->txagc_remnant_ofdm[path];
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 11, 0)
 	*sar = rtw_phy_get_tx_power_sar(rtwdev, hal->sar_band, path, rate);
+#endif
 }
 
 u8

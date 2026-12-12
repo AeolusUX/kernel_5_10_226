@@ -1,5 +1,8 @@
 # SPDX-License-Identifier: GPL-2.0 OR BSD-3-Clause
 
+# The backport uses C11 declarations. Limit the dialect change to RTW88.
+ccflags-y += -std=gnu11 -Wno-declaration-after-statement
+
 obj-$(CONFIG_RTW88_CORE)	+= rtw88_core.o
 rtw88_core-y += main.o \
 	   mac80211.o \
@@ -104,7 +107,7 @@ obj-$(CONFIG_RTW88_8814AU)	+= rtw88_8814au.o
 rtw88_8814au-objs		:= rtw8814au.o
 
 obj-$(CONFIG_RTW88_PCI)		+= rtw88_pci.o
-rtw88_pci-objs			:= pci.o
+rtw88_pci-objs			:= pci.o pci_old.o
 
 obj-$(CONFIG_RTW88_SDIO)	+= rtw88_sdio.o
 rtw88_sdio-objs			:= sdio.o

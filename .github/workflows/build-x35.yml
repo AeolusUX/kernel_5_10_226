@@ -77,7 +77,7 @@ jobs:
           {
             echo '### X35H / X35S kernel download'
             printf '[Download the kernel bundle](%s)\n\n' "$ARTIFACT_URL"
-            echo 'Includes one shared Image, both device trees, matching modules, RTL8188EUS firmware, configuration, and checksums.'
+            echo 'Includes one shared Image, both device trees, matching modules, Debian Realtek firmware, configuration, and checksums.'
             echo 'Retention: one day. A successful build still requires testing on the handheld.'
           } >> "$GITHUB_STEP_SUMMARY"
 
