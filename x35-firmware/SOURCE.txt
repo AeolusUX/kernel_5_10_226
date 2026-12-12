@@ -1,0 +1,4 @@
+RTL8188EUS firmware, version 28.0
+Source: https://gitlab.com/kernel-firmware/linux-firmware/-/raw/main/rtlwifi/rtl8188eufw.bin
+SHA256: 2ff74315287529dec2e50eb57d6e0c97d2116f28ae166773ccdf93b6360000c4
+Licence: linux-firmware LICENSES/LICENCE.rtlwifi-firmware.txt (included)
