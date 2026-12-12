@@ -471,7 +471,9 @@ queue:
 	ret = rtw_usb_write_port(rtwdev, qsel, skb_head,
 				 rtw_usb_write_port_tx_complete, txcb);
 	if (ret) {
-		ieee80211_purge_tx_queue(rtwdev->hw, &txcb->tx_ack_queue);
+		/* mac80211's queue purge helper is private in Linux 5.10. */
+		while ((skb_iter = skb_dequeue(&txcb->tx_ack_queue)))
+			ieee80211_free_txskb(rtwdev->hw, skb_iter);
 		kfree(txcb);
 		return false;
 	}
