@@ -39,10 +39,17 @@ elif [[ "$extra_wifi" == rtl8188fu ]]; then
 fi
 "${kmake[@]}" olddefconfig
 
-grep -qx 'CONFIG_RTL8188EU=m' "$out/.config" || {
-  echo 'Required RTL8188EUS driver was not enabled' >&2
-  exit 1
-}
+for option in RTL8188EU RTL8192CU RTW88_8812AU RTW88_8821CU; do
+  grep -qx "CONFIG_${option}=m" "$out/.config" || {
+    echo "Required USB Wi-Fi driver CONFIG_${option} was not enabled" >&2
+    exit 1
+  }
+done
+(cd x35-firmware && sha256sum -c SHA256SUMS)
+firmware_deb='firmware-realtek_20261019-1_all.deb'
+test "$(dpkg-deb -f "x35-firmware/$firmware_deb" Package)" = firmware-realtek
+test "$(dpkg-deb -f "x35-firmware/$firmware_deb" Version)" = 20261019-1
+test "$(dpkg-deb -f "x35-firmware/$firmware_deb" Architecture)" = all
 
 for option in USB_OTG USB_DWC3_DUAL_ROLE PHY_ROCKCHIP_INNO_USB2 \
               USB_NET_RNDIS_HOST ROCKCHIP_RK3566T; do
@@ -61,6 +68,11 @@ fi
 
 # Build only the two required DTBs: the inherited DTS Makefile also lists
 # unrelated boards whose source files are not part of the X35 adaptation.
+# Compile RTW88 first so any backport API errors are caught before the full
+# kernel build. Final modpost below still checks against the complete kernel.
+"${kmake[@]}" -j"$(nproc)" modules_prepare
+"${kmake[@]}" -j"$(nproc)" M=drivers/net/wireless/realtek/rtw88 \
+  KBUILD_MODPOST_WARN=1 modules
 "${kmake[@]}" -j"$(nproc)" Image modules \
   rockchip/rk3566-powkiddy-x35h.dtb \
   rockchip/rk3566-powkiddy-x35s.dtb
@@ -86,12 +98,20 @@ cp "$out/Module.symvers" "$bundle/Module.symvers"
 cp x35-firmware/rtl8188eufw.bin "$bundle/rtl8188eufw.bin"
 cp x35-firmware/LICENCE.rtlwifi-firmware.txt "$bundle/LICENCE.rtlwifi-firmware.txt"
 cp x35-firmware/SOURCE.txt "$bundle/firmware-source.txt"
+cp "x35-firmware/$firmware_deb" "$bundle/$firmware_deb"
 tar -C "$module_stage" -czf "$bundle/modules.tar.gz" lib/modules
-test -s "$module_stage/lib/modules/$release/kernel/drivers/net/wireless/rockchip_wlan/rtl8188eu/8188eu.ko"
+for driver in \
+  rockchip_wlan/rtl8188eu/8188eu.ko \
+  realtek/rtlwifi/rtl8192cu/rtl8192cu.ko \
+  realtek/rtw88/rtw88_8812au.ko \
+  realtek/rtw88/rtw88_8821cu.ko; do
+  test -s "$module_stage/lib/modules/$release/kernel/drivers/net/wireless/$driver"
+done
 {
   printf 'Commit: %s\nKernel release: %s\nExtra Wi-Fi: %s\n' \
     "$(git rev-parse HEAD)" "$release" "$extra_wifi"
-  echo 'Default Wi-Fi: RTL8188EUS (8188eu module and firmware included)'
+  echo 'Default Wi-Fi: RTL8188EU/ETV, RTL8192CU, RTL8812AU, RTL8821CU (modules)'
+  echo 'Firmware package: firmware-realtek 20261019-1 (architecture all)'
   "${CROSS_COMPILE}gcc" --version | head -n 1
 } > "$bundle/build-info.txt"
 cat > "$bundle/INSTALL.txt" <<EOF
@@ -107,14 +127,15 @@ Back up the existing boot files before testing, preferably on a spare SD card.
 3. From Linux, extract modules.tar.gz into the dArkOS root filesystem's root
    directory. It supplies lib/modules/$release, not files for EASYROMS.
    For a running handheld, extraction as root followed by a reboot is required.
-4. Copy rtl8188eufw.bin into /lib/firmware/rtlwifi/ in the root filesystem.
-   This firmware and the 8188eu module support RTL8188EUS adapters such as the
-   TL-WN725N revisions using USB ID 0bda:8179. Other chipsets may need firmware.
+4. From Linux, extract firmware-realtek_20261019-1_all.deb into the root
+   filesystem using dpkg-deb --extract. This copies the firmware payload and
+   copyright information without running package-maintainer scripts.
+   rtl8188eufw.bin is also included separately and matches the Debian package.
 
 The workflow verifies compilation and DTB settings. Boot, display, controls,
 audio, USB role detection, and Wi-Fi still need testing on each handheld.
 EOF
 (cd "$bundle" && sha256sum Image *.dtb modules.tar.gz kernel.config \
   System.map Module.symvers build-info.txt INSTALL.txt rtl8188eufw.bin \
-  LICENCE.rtlwifi-firmware.txt firmware-source.txt > SHA256SUMS)
+  LICENCE.rtlwifi-firmware.txt firmware-source.txt "$firmware_deb" > SHA256SUMS)
 echo "Packaged $release for X35H and X35S in $bundle"

@@ -1,9 +1,16 @@
 # Build a kernel for PowKiddy X35H / X35S
 
 Open **Actions → Build X35H and X35S kernel → Run workflow** on `master`.
-RTL8188EUS support is included by default, including the `8188eu` module and
-its firmware. This supports TL-WN725N revisions using USB ID `0bda:8179`.
-Leave the additional Wi-Fi selector at `none` for this adapter. Selecting
+The default configuration includes these USB Wi-Fi drivers:
+
+| Chipset | Module |
+| --- | --- |
+| RTL8188EU / RTL8188ETV | `8188eu` |
+| RTL8192CU | `rtl8192cu` |
+| RTL8812AU | `rtw88_8812au` |
+| RTL8821CU | `rtw88_8821cu` |
+
+Leave the additional Wi-Fi selector at `none` for these adapters. Selecting
 `rtl8188fu` adds that driver when needed for another chipset.
 The workflow also runs automatically after relevant pushes to `master`.
 
@@ -17,14 +24,18 @@ The bundle contains:
 - Both `rk3566-powkiddy-x35*.dtb` files; use the one for your device.
 - `modules.tar.gz`: matching modules under `lib/modules/<kernel-release>`.
 - `rtl8188eufw.bin`, its redistribution notice, and firmware source information.
+- Debian's complete `firmware-realtek_20261019-1_all.deb` firmware package.
 - Kernel configuration, symbol information, build identity, and SHA-256 hashes.
 - `INSTALL.txt`: instructions for installing onto an existing X35 dArkOS card.
 
 This is not a complete SD-card image. Keep the existing X35 U-Boot and boot
 configuration. Install the matching modules with the kernel; replacing `Image`
 alone can leave USB Wi-Fi and other module-based drivers unavailable. Install
-`rtl8188eufw.bin` into `/lib/firmware/rtlwifi/` with the modules. Use a spare card
-for the first hardware test.
+the firmware package into the root filesystem with `dpkg-deb --extract` along
+with the modules. This includes Wi-Fi, Bluetooth, Ethernet, and other Realtek
+firmware from the pinned package; firmware alone does not add kernel drivers.
+The package is from Debian Forky/Sid and does not change the Trixie OS base.
+Use a spare card for the first hardware test.
 
 The build uses Ubuntu 22.04's AArch64 GCC toolchain and the patched
 `rk3566_optimized_linux_defconfig`, with USB OTG and Android RNDIS host support

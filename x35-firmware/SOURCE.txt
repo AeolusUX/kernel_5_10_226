@@ -2,3 +2,9 @@ RTL8188EUS firmware, version 28.0
 Source: https://gitlab.com/kernel-firmware/linux-firmware/-/raw/main/rtlwifi/rtl8188eufw.bin
 SHA256: 2ff74315287529dec2e50eb57d6e0c97d2116f28ae166773ccdf93b6360000c4
 Licence: linux-firmware LICENSES/LICENCE.rtlwifi-firmware.txt (included)
+
+Complete Realtek firmware package (Debian Forky/Sid): firmware-realtek_20261019-1_all.deb
+Source: https://ftp.debian.org/debian/pool/non-free-firmware/f/firmware-nonfree/firmware-realtek_20261019-1_all.deb
+Package version: 20261019-1; architecture: all
+Package SHA256: 6361ee6b7038630323514e7eb342bd61342709af9a0b55fbda59415ceccaded4
+Package copyright notices are included in its data payload.
